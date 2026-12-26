@@ -339,7 +339,9 @@ create_nft_structure() {
   chain forward {
     type filter hook forward priority ${NFT_CHAIN_PRIORITY}; policy accept;
     ip saddr @${NFT_SET_NAME_V4} counter drop comment \"IPv4 blacklist\"
+    ip saddr @${NFT_SET_NAME_V6} limit rate 5/minute burst 10 packets log prefix \"[NFTABLES-IN-DROP_Blocklist]: \"
     ip6 saddr @${NFT_SET_NAME_V6} counter drop comment \"IPv6 blacklist\"
+    ip6 saddr @${NFT_SET_NAME_V6} limit rate 5/minute burst 10 packets log prefix \"[NFTABLES-IN-DROP_Blocklist]: \"
   }"
   fi
 
@@ -361,9 +363,11 @@ table inet ${NFT_TABLE_NAME} {
   }
 
   chain ${NFT_CHAIN_NAME} {
-    type filter hook input priority ${NFT_CHAIN_PRIORITY}; policy accept;
-    ip saddr @${NFT_SET_NAME_V4} counter drop comment "IPv4 blacklist"
-    ip6 saddr @${NFT_SET_NAME_V6} counter drop comment "IPv6 blacklist"
+      type filter hook input priority ${NFT_CHAIN_PRIORITY}; policy accept;
+      ip saddr @${NFT_SET_NAME_V4} limit rate 5/minute burst 10 packets log prefix "[NFTABLES-IN-DROP_Blocklist]: "
+      ip saddr @${NFT_SET_NAME_V4} counter drop comment "IPv4 blacklist"
+      ip6 saddr @${NFT_SET_NAME_V6} limit rate 5/minute burst 10 packets log prefix "[NFTABLES-IN-DROP_Blocklist]: "
+      ip6 saddr @${NFT_SET_NAME_V6} counter drop comment "IPv6 blacklist"
   }${forward_chain}
 }
 EOF
