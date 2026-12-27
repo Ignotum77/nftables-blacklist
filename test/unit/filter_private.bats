@@ -236,6 +236,31 @@ teardown() {
   [ "$status" -ne 0 ]
 }
 
+@test "filter_private_ipv4: names an invalid entry on stderr" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  local errors="${BATS_TMPDIR}/work/errors.txt"
+  echo -e "8.8.8.8\n999.1.1.1" > "$input"
+
+  # Exit status not checked: iprange 1.x skips the entry, 2.x fails.
+  filter_private_ipv4 "$input" > /dev/null 2> "$errors" || true
+
+  assert_file_contains_lines "$errors" "999.1.1.1"
+}
+
+@test "filter_private_ipv4: prefixes and limits iprange messages in cron mode" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  local errors="${BATS_TMPDIR}/work/errors.txt"
+  printf '999.1.1.%s\n' {1..200} > "$input"
+  CRON_MODE=yes
+
+  filter_private_ipv4 "$input" > /dev/null 2> "$errors" || true
+
+  # 10 messages plus the line counting the rest, no line without a prefix
+  assert_line_count "$errors" 11
+  [ "$(grep -c '^warn: iprange: ' "$errors")" -eq 11 ]
+  grep -q 'more messages not shown$' "$errors"
+}
+
 @test "filter_private_ipv4: handles empty file" {
   local input="${BATS_TMPDIR}/work/input.txt"
   touch "$input"
