@@ -4,6 +4,8 @@
 [![Bash 4.0+](https://img.shields.io/badge/bash-4.0%2B-blue)](https://www.gnu.org/software/bash/)
 [![License](https://img.shields.io/github/license/trick77/nftables-blacklist)](LICENSE)
 
+This fork is meant for home Pc users. Hence the changes.
+
 > ⭐ This repo survived thirteen years and a spell in the Arctic Code Vault, then a coding agent I was running flipped it private for about two minutes. GitHub responded by vaporising all 766 stars and cutting all 181 forks loose. The code is fine. My pride is not.
 >
 > **If you forked before 25 August 2026:** your copy still works, it is just no longer linked here. Re-fork if you want GitHub's "Sync fork" button back.
@@ -48,13 +50,9 @@ Blacklist update complete
 - [Whitelist](#whitelist)
   - [Manual Whitelist](#manual-whitelist)
   - [External whitelist files](#external-whitelist-files)
-  - [Recipe: whitelist from a JSON API](#recipe-whitelist-from-a-json-api)
-  - [Recipe: keep search engine crawlers reachable](#recipe-keep-search-engine-crawlers-reachable)
-  - [Auto-Detect Server IPs](#auto-detect-server-ips)
 - [Dry Run Mode](#dry-run-mode)
 - [Cron Mode](#cron-mode)
 - [Troubleshooting](#troubleshooting)
-- [Migrating from the old ipset/iptables version](#migrating-from-the-old-ipsetiptables-version)
 - [Uninstall](#uninstall)
 - [Contributing](#contributing)
 
@@ -84,7 +82,7 @@ Blacklist update complete
 2. **Download the script:**
    ```bash
    sudo curl -fsSL -o /usr/local/sbin/update-blacklist.sh \
-     https://raw.githubusercontent.com/trick77/nftables-blacklist/master/update-blacklist.sh
+     https://raw.githubusercontent.com/Ignotum77/nftables-blacklist/main/update-blacklist.sh
    sudo chmod +x /usr/local/sbin/update-blacklist.sh
    ```
 
@@ -95,7 +93,7 @@ Blacklist update complete
      echo "Config already exists, skipping download"
    else
      sudo curl -fsSL -o /etc/nftables-blacklist/nftables-blacklist.conf \
-          https://raw.githubusercontent.com/trick77/nftables-blacklist/master/nftables-blacklist.conf
+          https://raw.githubusercontent.com/Ignotum77/nftables-blacklist/main/nftables-blacklist.conf
    fi
    ```
 
@@ -125,14 +123,40 @@ Blacklist update complete
 sudo tee /etc/systemd/system/nftables-blacklist.service <<'EOF' > /dev/null
 [Unit]
 Description=nftables IP blacklist
-After=network-online.target
+After=network-online.target nftables.service
 Wants=network-online.target
-
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/update-blacklist.sh /etc/nftables-blacklist/nftables-blacklist.conf
-RemainAfterExit=yes
-
+ExecStart=/usr/local/sbin/update-blacklist.sh --cron /etc/nftables-blacklist/nftables-blacklist.conf
+# Hardening
+CapabilityBoundingSet=CAP_NET_ADMIN
+InaccessiblePaths=/home
+InaccessiblePaths=/root
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateMounts=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+ReadWritePaths=/etc/nftables-blacklist
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @network-io
+SystemCallFilter=~@mount @module @raw-io @reboot @swap @clock @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+UMask=0077
 [Install]
 WantedBy=multi-user.target
 EOF
@@ -148,30 +172,15 @@ sudo systemctl enable --now nftables-blacklist.service
 ## Automatic Updates (Systemd Timer)
 
 ```bash
-sudo tee /etc/systemd/system/nftables-blacklist-update.timer <<'EOF' > /dev/null
+sudo tee /etc/systemd/system/nftables-blacklist.timer <<'EOF' > /dev/null
 [Unit]
 Description=Update nftables IP blacklist daily
-
 [Timer]
-OnCalendar=*-*-* 23:33:00
+OnCalendar=12:00:00
+RandomizedDelaySec=1h
 Persistent=true
-RandomizedDelaySec=14400
-
 [Install]
 WantedBy=timers.target
-EOF
-```
-
-```bash
-sudo tee /etc/systemd/system/nftables-blacklist-update.service <<'EOF' > /dev/null
-[Unit]
-Description=Update nftables IP blacklist
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/update-blacklist.sh --cron /etc/nftables-blacklist/nftables-blacklist.conf
 EOF
 ```
 
@@ -179,13 +188,13 @@ Enable it:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now nftables-blacklist-update.timer
+sudo systemctl enable --now nftables-blacklist.timer
 ```
 
 Check timer status:
 
 ```bash
-systemctl list-timers nftables-blacklist-update
+systemctl list-timers nftables-blacklist
 ```
 
 **Tip:** Once or twice daily is enough. Updating too frequently may get you banned by blacklist providers.
@@ -196,7 +205,7 @@ The timer updates the blacklists, not the script itself. To get the latest versi
 
 ```bash
 sudo curl -fsSL -o /usr/local/sbin/update-blacklist.sh.new \
-  https://raw.githubusercontent.com/trick77/nftables-blacklist/master/update-blacklist.sh &&
+  https://raw.githubusercontent.com/Ignotum77/nftables-blacklist/main/update-blacklist.sh &&
   sudo chmod +x /usr/local/sbin/update-blacklist.sh.new &&
   sudo /usr/local/sbin/update-blacklist.sh.new --dry-run /etc/nftables-blacklist/nftables-blacklist.conf &&
   sudo mv /usr/local/sbin/update-blacklist.sh.new /usr/local/sbin/update-blacklist.sh
@@ -215,7 +224,9 @@ Example output:
 ```
 chain input {
     type filter hook input priority -200; policy accept;
+    ip saddr @blacklist4 limit rate 5/minute burst 10 packets log prefix "[NFTABLES-IN-DROP_Blocklist]: "
     ip saddr @blacklist4 counter packets 1523 bytes 91380 drop comment "IPv4 blacklist"
+    ip6 saddr @blacklist6 limit rate 5/minute burst 10 packets log prefix "[NFTABLES-IN-DROP_Blocklist]: "
     ip6 saddr @blacklist6 counter packets 42 bytes 3360 drop comment "IPv6 blacklist"
 }
 ```
@@ -292,131 +303,6 @@ WHITELIST=(
 ```
 
 If the file is missing or unreadable, the script aborts before applying any rules — silently dropping a configured whitelist would let IPs you intended to protect get blacklisted, which is exactly what this feature exists to prevent.
-
-### Recipe: whitelist from a JSON API
-
-To whitelist e.g. all Mullvad WireGuard relays (or any other JSON endpoint), schedule a small systemd timer that writes a flat list using `jq`, then point a `WHITELIST` entry at it.
-
-Create the refresh script at `/usr/local/sbin/refresh-mullvad-whitelist.sh` (Mullvad is just an example) and run it once. It replaces the list only after a successful download, because an empty file would silently whitelist nothing:
-
-```bash
-sudo tee /usr/local/sbin/refresh-mullvad-whitelist.sh <<'EOF' > /dev/null
-#!/bin/sh
-set -e
-out=/etc/nftables-blacklist/mullvad.list
-
-curl -fsSL --connect-timeout 10 --max-time 30 -o "$out.json" https://api.mullvad.net/app/v1/relays
-jq -r '.wireguard.relays[].ipv4_addr_in' "$out.json" > "$out.tmp"
-[ -s "$out.tmp" ]
-mv "$out.tmp" "$out"
-rm -f "$out.json"
-EOF
-sudo chmod +x /usr/local/sbin/refresh-mullvad-whitelist.sh
-sudo /usr/local/sbin/refresh-mullvad-whitelist.sh
-```
-
-Create the service unit:
-
-```bash
-sudo tee /etc/systemd/system/refresh-mullvad-whitelist.service <<'EOF' > /dev/null
-[Unit]
-Description=Refresh Mullvad relay IP whitelist
-After=network-online.target
-Wants=network-online.target
-Before=nftables-blacklist-update.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/refresh-mullvad-whitelist.sh
-EOF
-```
-
-Create the timer (fires before the daily blacklist update at 23:33):
-
-```bash
-sudo tee /etc/systemd/system/refresh-mullvad-whitelist.timer <<'EOF' > /dev/null
-[Unit]
-Description=Refresh Mullvad relay IP whitelist daily
-
-[Timer]
-OnCalendar=*-*-* 23:00:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-EOF
-```
-
-Enable it:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now refresh-mullvad-whitelist.timer
-```
-
-Finally, update your `/etc/nftables-blacklist/nftables-blacklist.conf` file:
-
-```bash
-WHITELIST=(
-    "file:///etc/nftables-blacklist/mullvad.list"
-)
-```
-
-`jq` is the user's tool, not a dependency of this project — use whatever preprocessing you like (`jq`, `awk`, `python`, hand-edited) as long as the result is one IP/CIDR per line.
-
-### Recipe: keep search engine crawlers reachable
-
-Public blacklists occasionally contain addresses of legitimate crawlers such as Googlebot or Bingbot. If your site depends on search engines, whitelist them using the lists from [ipverse/bot-ip-blocks](https://github.com/ipverse/bot-ip-blocks). A small script downloads the lists into a local file, systemd runs it before every scheduled update, and `WHITELIST` points at that file.
-
-Create `/usr/local/sbin/refresh-crawler-whitelist.sh`, pick the crawlers you need, and run it once:
-
-```bash
-sudo tee /usr/local/sbin/refresh-crawler-whitelist.sh <<'EOF' > /dev/null
-#!/bin/sh
-set -e
-base=https://raw.githubusercontent.com/ipverse/bot-ip-blocks/master/crawlers
-out=/etc/nftables-blacklist/crawlers.list
-
-: > "$out.tmp"
-for bot in googlebot bingbot applebot; do
-  curl -fsSL --connect-timeout 10 --max-time 30 "$base/$bot/ipv4-aggregated.txt" >> "$out.tmp"
-done
-mv "$out.tmp" "$out"
-EOF
-sudo chmod +x /usr/local/sbin/refresh-crawler-whitelist.sh
-sudo /usr/local/sbin/refresh-crawler-whitelist.sh
-```
-
-Refresh the list before every scheduled update. If the download fails, the previous list stays in use:
-
-```bash
-sudo mkdir -p /etc/systemd/system/nftables-blacklist-update.service.d
-sudo tee /etc/systemd/system/nftables-blacklist-update.service.d/crawlers.conf <<'EOF' > /dev/null
-[Service]
-ExecStartPre=-/usr/local/sbin/refresh-crawler-whitelist.sh
-EOF
-sudo systemctl daemon-reload
-```
-
-Then update your `/etc/nftables-blacklist/nftables-blacklist.conf` file:
-
-```bash
-WHITELIST=(
-    "file:///etc/nftables-blacklist/crawlers.list"
-)
-```
-
-This covers IPv4 only, because the IPv6 whitelist matches exact addresses and crawler lists contain ranges.
-
-### Auto-Detect Server IPs
-
-To automatically whitelist your server's own IPs (recommended):
-
-```bash
-AUTO_WHITELIST=yes
-```
-
-This detects all local interface IPs and queries external services (o11.net, icanhazip.com) for your public IPs.
 
 ## Dry Run Mode
 
@@ -501,42 +387,6 @@ EOF
 sudo sysctl -p /etc/sysctl.d/99-nftables.conf
 ```
 
-## Migrating from the old ipset/iptables version
-
-> Looking for the old ipset/iptables version? See the [archive/](archive/) folder.
-
-1. Remove the old ipset/iptables rules and clean up legacy files. The exact paths may vary depending on how you originally set it up — the commands below are examples based on the default configuration:
-   ```bash
-   # Remove iptables rule and ipset
-   iptables -D INPUT -m set --match-set blacklist src -j DROP
-   ipset destroy blacklist
-
-   # Remove old cron job
-   rm -f /etc/cron.d/update-blacklist
-
-   # Remove old script
-   rm -f /usr/local/sbin/update-blacklist.sh
-
-   # Before deleting, check for any custom blacklists or URLs you want to preserve:
-   # - Custom blacklist file: /etc/ipset-blacklist/ip-blacklist-custom.list
-   # - Custom blacklist URLs in: /etc/ipset-blacklist/ipset-blacklist.conf (BLACKLISTS array)
-   # Back up anything you need, then remove the old config and data directory
-   rm -rI /etc/ipset-blacklist
-   ```
-2. Set up the new nftables version (see Quick Start)
-
-> **Stale rule?** If the `iptables -D ... --match-set` command fails with *"Set blacklist doesn't exist"*, the ipset is already gone but a stale rule remains. Delete it by rule number instead:
-> ```bash
-> iptables -L INPUT --line-numbers
-> iptables -D INPUT <rule-number>
-> ```
-
-> **Note for Debian Trixie (and newer) users:** On modern Debian, `iptables` is usually just a compatibility layer (`iptables-nft`) that translates commands to nftables under the hood. If you previously switched to the legacy iptables backend (`iptables-legacy` / `update-alternatives --set iptables /usr/sbin/iptables-legacy`), you'll need to switch back to the nftables backend for this script to work:
-> ```bash
-> update-alternatives --set iptables /usr/sbin/iptables-nft
-> update-alternatives --set ip6tables /usr/sbin/ip6tables-nft
-> ```
-
 ## Uninstall
 
 To completely remove nftables-blacklist from your system:
@@ -555,9 +405,8 @@ To completely remove nftables-blacklist from your system:
 3. **Remove systemd unit files:**
    ```bash
    sudo rm -f /etc/systemd/system/nftables-blacklist.service
-   sudo rm -f /etc/systemd/system/nftables-blacklist-update.service
-   sudo rm -f /etc/systemd/system/nftables-blacklist-update.timer
-   sudo rm -rf /etc/systemd/system/nftables-blacklist-update.service.d
+   sudo rm -f /etc/systemd/system/nftables-blacklist.timer
+   sudo rm -rf /etc/systemd/system/nftables-blacklist.service.d
    sudo systemctl daemon-reload
    ```
 
