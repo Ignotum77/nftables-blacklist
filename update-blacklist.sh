@@ -166,12 +166,14 @@ filter_private_ipv4() {
   )
 
   # Two stages. sed drops every entry that starts inside a reserved range and
-  # every /0, whatever address it is written with: subtracting from a /0
-  # would leave "the whole public internet" in the set. iprange then
+  # every /0 to /3, whatever address it is written with. Subtracting from a /0
+  # would leave "the whole public internet" in the set, and /1 to /3 is what a
+  # /10 to /32 becomes when a download is cut inside the last prefix, which
+  # curl cannot always detect. Real feeds go as wide as /6. iprange then
   # subtracts the reserved ranges from what is left, so a wider entry such as
   # 172.0.0.0/8 keeps its public part but no longer covers 172.16.0.0/12.
   sed -r \
-    -e '/\/0+$/d' \
+    -e '/\/0*[0-3]$/d' \
     -e '/^0\./d' \
     -e '/^10\./d' \
     -e '/^100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\./d' \
@@ -338,10 +340,10 @@ create_nft_structure() {
 
   chain forward {
     type filter hook forward priority ${NFT_CHAIN_PRIORITY}; policy accept;
-    ip saddr @${NFT_SET_NAME_V4} counter drop comment \"IPv4 blacklist\"
     ip saddr @${NFT_SET_NAME_V6} limit rate 5/minute burst 10 packets log prefix \"[NFTABLES-IN-DROP_Blocklist]: \"
-    ip6 saddr @${NFT_SET_NAME_V6} counter drop comment \"IPv6 blacklist\"
+    ip saddr @${NFT_SET_NAME_V4} counter drop comment \"IPv4 blacklist\"
     ip6 saddr @${NFT_SET_NAME_V6} limit rate 5/minute burst 10 packets log prefix \"[NFTABLES-IN-DROP_Blocklist]: \"
+    ip6 saddr @${NFT_SET_NAME_V6} counter drop comment \"IPv6 blacklist\"
   }"
   fi
 
@@ -363,11 +365,11 @@ table inet ${NFT_TABLE_NAME} {
   }
 
   chain ${NFT_CHAIN_NAME} {
-      type filter hook input priority ${NFT_CHAIN_PRIORITY}; policy accept;
-      ip saddr @${NFT_SET_NAME_V4} limit rate 5/minute burst 10 packets log prefix "[NFTABLES-IN-DROP_Blocklist]: "
-      ip saddr @${NFT_SET_NAME_V4} counter drop comment "IPv4 blacklist"
-      ip6 saddr @${NFT_SET_NAME_V6} limit rate 5/minute burst 10 packets log prefix "[NFTABLES-IN-DROP_Blocklist]: "
-      ip6 saddr @${NFT_SET_NAME_V6} counter drop comment "IPv6 blacklist"
+    type filter hook input priority ${NFT_CHAIN_PRIORITY}; policy accept;
+    ip saddr @${NFT_SET_NAME_V4} limit rate 5/minute burst 10 packets log prefix "[NFTABLES-IN-DROP_Blocklist]: "
+    ip saddr @${NFT_SET_NAME_V4} counter drop comment "IPv4 blacklist"
+    ip6 saddr @${NFT_SET_NAME_V6} limit rate 5/minute burst 10 packets log prefix "[NFTABLES-IN-DROP_Blocklist]: "
+    ip6 saddr @${NFT_SET_NAME_V6} counter drop comment "IPv6 blacklist"
   }${forward_chain}
 }
 EOF
@@ -486,8 +488,13 @@ download_blacklist() {
   local output_file="$2"
   local http_code curl_status=0
 
+  # --retry-all-errors also covers refused and dropped connections. It must
+  # stay for a second reason: with --retry alone, curl 8.14.0 and 8.14.1 exit 0
+  # on a body that was cut off, which defeats the curl_status check below
+  # (curl/curl#17610).
   http_code=$(curl -L \
     --retry 3 \
+    --retry-all-errors \
     --retry-delay 5 \
     --retry-max-time 90 \
     -A "nftables-blacklist/script/github" \
@@ -661,6 +668,17 @@ main() {
     fi
   done
 
+  # An older curl rejects --retry-all-errors, so every download would fail
+  # without a usable message.
+  local curl_version_output
+  curl_version_output=$(curl --version 2>/dev/null) || true
+  if [[ "$curl_version_output" =~ ^curl\ ([0-9]+)\.([0-9]+) ]]; then
+    local curl_major=${BASH_REMATCH[1]} curl_minor=${BASH_REMATCH[2]}
+    if (( 10#$curl_major < 7 || (10#$curl_major == 7 && 10#$curl_minor < 71) )); then
+      die "curl ${curl_major}.${curl_minor} is too old, 7.71 or newer is required"
+    fi
+  fi
+
   # Check for nft (unless dry-run)
   if [[ "$DRY_RUN" != "yes" ]]; then
     if ! exists nft; then
@@ -773,6 +791,14 @@ main() {
 
       after_count=$(wc -l < "$ipv4_clean")
       log_info "  CIDR optimization: $before_count → $after_count entries"
+
+      # 224.0.0.0/3 is a regular bogon entry (multicast and reserved space
+      # merged), not a broken one.
+      local wide_count_v4
+      wide_count_v4=$(sort -u "$ipv4_raw" | grep -Ev '^(22[4-9]|2[3-5][0-9])\.' | grep -cE '/0*[0-3]$' || true)
+      if (( wide_count_v4 > 0 )); then
+        log_warn "Dropped $wide_count_v4 IPv4 entries with a prefix shorter than /4 (truncated or broken feed)"
+      fi
     fi
   fi
 
